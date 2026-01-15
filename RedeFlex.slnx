@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="RedeFlex.ImagingAPI/RedeFlex.ImagingAPI.csproj" />
+  <Project Path="RedeFlex.ReceiptManager/RedeFlex.ReceiptManager.csproj" Id="ba6ab824-6509-4498-9744-0d4839da9d1d" />
+</Solution>

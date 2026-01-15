@@ -1,0 +1,6 @@
+@RedeFlex.ImagingAPI_HostAddress = http://localhost:5047
+
+GET {{RedeFlex.ImagingAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

@@ -1,0 +1,347 @@
+﻿@page "/receipt"
+@rendermode InteractiveServer
+@using RedeFlex.ReceiptManager.Services
+@using RedeFlex.ReceiptManager.Models
+@inject IOcrApiService OcrApiService
+@inject IJSRuntime JSRuntime
+@inject IToastService ToastService
+
+<PageTitle>Extração de Comprovantes</PageTitle>
+
+<FluentStack Orientation="Orientation.Vertical" VerticalGap="24">
+	
+	<FluentLabel Typo="Typography.H3">
+		<FluentIcon Value="@(new Icons.Regular.Size28.Receipt())" 
+				   Style="margin-right: 8px; vertical-align: middle;" />
+		Extração de Linha Digitável
+	</FluentLabel>
+
+	<FluentMessageBar Intent="MessageIntent.Info">
+		<FluentIcon Value="@(new Icons.Regular.Size20.Info())" Slot="start" />
+		Envie um comprovante de pagamento (PDF ou imagem) para extrair automaticamente a linha digitável usando OCR.
+	</FluentMessageBar>
+
+	<FluentCard>
+		<FluentStack Orientation="Orientation.Vertical" VerticalGap="20">
+			
+			<FluentLabel Typo="Typography.Subject" Weight="FontWeight.Bolder">
+				Selecione o arquivo do comprovante
+			</FluentLabel>
+
+			<FluentInputFile @ref="fileInput"
+							 Mode="InputFileMode.Stream"
+							 MaximumFileSize="@(50 * 1024 * 1024)"
+							 Accept=".pdf,.png,.jpg,.jpeg,.bmp,.tiff"
+							 OnCompleted="@OnFileUploadedAsync"
+							 Style="width: 100%;">
+				<ChildContent>
+					<div style="padding: 48px 24px; border: 2px dashed var(--neutral-stroke-rest); border-radius: 8px; text-align: center; background-color: var(--neutral-layer-2);">
+						<FluentIcon Value="@(new Icons.Regular.Size20.DocumentArrowUp())"
+									Color="Color.Neutral"
+									Style="margin-bottom: 16px;" />
+						<FluentLabel Typo="Typography.Body" Style="display: block; margin-bottom: 8px;">
+							Arraste o arquivo aqui ou clique para selecionar
+						</FluentLabel>
+						<FluentLabel Typo="Typography.Body" Style="color: var(--neutral-foreground-hint); display: block;">
+							Formatos aceitos: PDF, PNG, JPG, JPEG, BMP, TIFF
+						</FluentLabel>
+						<FluentLabel Typo="Typography.Body" Style="color: var(--neutral-foreground-hint);">
+							Tamanho máximo: 50 MB
+						</FluentLabel>
+
+						<FluentButton Appearance="Appearance.Accent"
+									  IconStart="@(new Icons.Regular.Size20.ArrowUpload())"
+									  Disabled="@isProcessing">
+							Selecionar Arquivo
+						</FluentButton>
+					</div>
+				</ChildContent>
+			</FluentInputFile>
+
+
+			@if (!string.IsNullOrEmpty(selectedFileName))
+			{
+				<FluentMessageBar Intent="MessageIntent.Info">
+					<FluentIcon Value="@(new Icons.Regular.Size20.DocumentCheckmark())" Slot="start" />
+					Arquivo selecionado: <strong>@selectedFileName</strong> (@GetFileSize())
+				</FluentMessageBar>
+			}
+
+			@if (isProcessing)
+			{
+				<FluentStack Orientation="Orientation.Vertical" 
+							HorizontalAlignment="HorizontalAlignment.Center"
+							VerticalGap="16"
+							Style="padding: 32px;">
+					<FluentProgressRing Style="width: 48px; height: 48px;" />
+					<FluentLabel Typo="Typography.Body" Style="text-align: center; font-weight: 500;">
+						Processando documento...
+					</FluentLabel>
+					<FluentLabel Typo="Typography.Body" Style="text-align: center; color: var(--neutral-foreground-hint);">
+						Aguarde enquanto extraímos o texto do comprovante
+					</FluentLabel>
+				</FluentStack>
+			}
+
+		</FluentStack>
+	</FluentCard>
+
+	@if (result != null && !isProcessing)
+	{
+		@if (result.Success)
+		{
+			<FluentCard Style="border-left: 4px solid var(--accent-fill-rest);">
+				<FluentStack Orientation="Orientation.Vertical" VerticalGap="24">
+					
+					<FluentMessageBar Intent="@MessageIntent.Success">
+						<FluentIcon Value="@(new Icons.Regular.Size20.CheckmarkCircle())" Slot="start" />
+						@result.Message
+					</FluentMessageBar>
+
+					<FluentDivider />
+
+					<FluentStack Orientation="Orientation.Vertical" VerticalGap="12">
+						<FluentLabel Typo="Typography.H6" Weight="FontWeight.Bold">
+							<FluentIcon Value="@(new Icons.Regular.Size20.Textbox())" 
+									   Style="margin-right: 8px; vertical-align: middle;" />
+							Linha Digitável Extraída
+						</FluentLabel>
+						
+						<FluentTextField Value="@result.LinhaDigitavel" 
+									   ReadOnly="true" 
+									   Style="width: 100%; font-family: 'Courier New', monospace; font-size: 18px; font-weight: 600; letter-spacing: 1px;">
+							<FluentButton Slot="end" 
+										Appearance="Appearance.Accent"
+										IconEnd="@(new Icons.Regular.Size20.Copy())"
+										OnClick="@(() => CopyToClipboard(result.LinhaDigitavel!))"
+										Title="Copiar linha digitável">
+								Copiar
+							</FluentButton>
+						</FluentTextField>
+
+						<FluentLabel Typo="Typography.Body" Style="color: var(--neutral-foreground-hint);">
+							💡 Dica: Clique no botão "Copiar" para copiar a linha digitável para a área de transferência
+						</FluentLabel>
+					</FluentStack>
+
+					@if (result.PossiveisLinhas.Count > 1)
+					{
+						<FluentDivider />
+						
+						<FluentAccordion>
+							<FluentAccordionItem>
+								<HeadingTemplate>
+									<FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" VerticalGap="8">
+										<FluentIcon Value="@(new Icons.Regular.Size20.DocumentMultiple())" />
+										<span>Outras linhas encontradas (@(result.PossiveisLinhas.Count - 1))</span>
+									</FluentStack>
+								</HeadingTemplate>
+								<ChildContent>
+									<FluentStack Orientation="Orientation.Vertical" VerticalGap="12" Style="padding-top: 12px;">
+										@foreach (var (linha, index) in result.PossiveisLinhas.Skip(1).Select((l, i) => (l, i)))
+										{
+											<FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" VerticalGap="8">
+												<FluentBadge Appearance="Appearance.Neutral" 
+															Style="min-width: 32px; text-align: center;">
+													@(index + 2)
+												</FluentBadge>
+												<FluentTextField Value="@linha" 
+															   ReadOnly="true" 
+															   Style="flex: 1; font-family: 'Courier New', monospace; font-size: 14px;">
+													<FluentButton Slot="end" 
+																Appearance="Appearance.Stealth"
+																IconEnd="@(new Icons.Regular.Size16.Copy())"
+																OnClick="@(() => CopyToClipboard(linha))"
+																Title="Copiar esta linha">
+													</FluentButton>
+												</FluentTextField>
+											</FluentStack>
+										}
+									</FluentStack>
+								</ChildContent>
+							</FluentAccordionItem>
+						</FluentAccordion>
+					}
+
+					<FluentDivider />
+
+					<FluentAccordion>
+						<FluentAccordionItem Expanded="false">
+							<HeadingTemplate>
+								<FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" VerticalGap="8">
+									<FluentIcon Value="@(new Icons.Regular.Size20.Code())" />
+									<span>Texto bruto extraído (Debug)</span>
+								</FluentStack>
+							</HeadingTemplate>
+							<ChildContent>
+								<FluentTextArea Value="@result.RawText" 
+											  ReadOnly="true" 
+											  Rows="15"
+											  Resize="TextAreaResize.Vertical"
+											  Style="width: 100%; font-family: 'Courier New', monospace; font-size: 12px; margin-top: 12px;" />
+							</ChildContent>
+						</FluentAccordionItem>
+					</FluentAccordion>
+
+				</FluentStack>
+			</FluentCard>
+
+			<FluentStack Orientation="Orientation.Horizontal" HorizontalGap="12">
+				<FluentButton Appearance="Appearance.Accent" 
+							IconStart="@(new Icons.Regular.Size20.ArrowReset())"
+							OnClick="@Reset">
+					Processar Novo Arquivo
+				</FluentButton>
+
+				<FluentButton Appearance="Appearance.Outline" 
+							IconStart="@(new Icons.Regular.Size20.Save())"
+							OnClick="@SaveResult"
+							Disabled="true">
+					Salvar no Histórico
+				</FluentButton>
+			</FluentStack>
+		}
+		else
+		{
+			<FluentCard Style="border-left: 4px solid var(--error-fill-rest);">
+				<FluentStack Orientation="Orientation.Vertical" VerticalGap="16">
+					
+					<FluentMessageBar Intent="@MessageIntent.Error">
+						<FluentIcon Value="@(new Icons.Regular.Size20.ErrorCircle())" Slot="start" />
+						<strong>Erro ao processar o arquivo</strong>
+					</FluentMessageBar>
+
+					<FluentLabel Typo="Typography.Body">
+						@result.Message
+					</FluentLabel>
+
+					<FluentLabel Typo="Typography.Body" Style="color: var(--neutral-foreground-hint);">
+						Possíveis causas:
+					</FluentLabel>
+					<ul style="margin: 0; padding-left: 24px; color: var(--neutral-foreground-hint); font-size: 14px;">
+						<li>O arquivo não contém uma linha digitável visível</li>
+						<li>A qualidade da imagem está muito baixa</li>
+						<li>O PDF está protegido ou corrompido</li>
+						<li>Formato de arquivo não suportado</li>
+					</ul>
+
+					<FluentButton Appearance="Appearance.Accent" 
+								IconStart="@(new Icons.Regular.Size20.ArrowReset())"
+								OnClick="@Reset">
+						Tentar Novamente
+					</FluentButton>
+
+				</FluentStack>
+			</FluentCard>
+		}
+	}
+
+	@if (!isProcessing && result == null && !string.IsNullOrEmpty(selectedFileName))
+	{
+		<FluentCard>
+			<FluentStack Orientation="Orientation.Vertical" VerticalGap="16">
+				<FluentLabel Typo="Typography.H6">📋 Informações do Sistema</FluentLabel>
+				<FluentDivider />
+				<FluentStack Orientation="Orientation.Vertical" VerticalGap="8">
+					<FluentLabel Typo="Typography.Body">
+						<strong>Tecnologia:</strong> Tesseract OCR (Offline)
+					</FluentLabel>
+					<FluentLabel Typo="Typography.Body">
+						<strong>Idioma:</strong> Português (BR)
+					</FluentLabel>
+					<FluentLabel Typo="Typography.Body">
+						<strong>Processamento:</strong> Híbrido (Texto nativo + OCR)
+					</FluentLabel>
+				</FluentStack>
+			</FluentStack>
+		</FluentCard>
+	}
+
+</FluentStack>
+
+@code {
+	private FluentInputFile? fileInput;
+	private string? selectedFileName;
+	private long selectedFileSize;
+	private bool isProcessing;
+	private OcrResult? result;
+
+	private async Task OnFileUploadedAsync(IEnumerable<FluentInputFileEventArgs> files)
+	{
+		var file = files.FirstOrDefault();
+		if (file == null) return;
+
+		selectedFileName = file.Name;
+		selectedFileSize = file.Size;
+		isProcessing = true;
+		result = null;
+		StateHasChanged();
+
+		try
+		{
+			result = await OcrApiService.UploadAndProcessFileAsync(
+				file.Stream ?? throw new InvalidOperationException("Stream é nulo"),
+				file.Name);
+
+			if (result.Success)
+			{
+				ToastService.ShowSuccess("✅ Linha digitável extraída com sucesso!");
+			}
+			else
+			{
+				ToastService.ShowError(result.Message ?? "❌ Erro ao processar arquivo");
+			}
+		}
+		catch (Exception ex)
+		{
+			result = new OcrResult 
+			{ 
+				Success = false, 
+				Message = $"Erro ao processar: {ex.Message}" 
+			};
+			ToastService.ShowError($"❌ Erro: {ex.Message}");
+		}
+		finally
+		{
+			isProcessing = false;
+			StateHasChanged();
+		}
+	}
+
+	private void Reset()
+	{
+		selectedFileName = null;
+		selectedFileSize = 0;
+		result = null;
+		isProcessing = false;
+	}
+
+	private async Task CopyToClipboard(string text)
+	{
+		try
+		{
+			await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", text);
+			ToastService.ShowSuccess("📋 Linha digitável copiada para a área de transferência!");
+		}
+		catch
+		{
+			ToastService.ShowError("❌ Erro ao copiar para área de transferência");
+		}
+	}
+
+	private void SaveResult()
+	{
+		// Implementar funcionalidade de salvar no histórico
+		ToastService.ShowInfo("💾 Funcionalidade em desenvolvimento");
+	}
+
+	private string GetFileSize()
+	{
+		if (selectedFileSize < 1024)
+			return $"{selectedFileSize} bytes";
+		else if (selectedFileSize < 1024 * 1024)
+			return $"{selectedFileSize / 1024:F2} KB";
+		else
+			return $"{selectedFileSize / (1024 * 1024):F2} MB";
+	}
+}
